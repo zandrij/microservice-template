@@ -1,0 +1,65 @@
+services:
+  # ─── Your microservice ──────────────────────────────────────────────────────
+  api:
+    build: .
+    container_name: svc_api
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      HOST: 0.0.0.0
+      DATABASE_URL: postgres://svc_user:svc_password@postgres:5432/svc_db
+      REDIS_URL: redis://:svc_redis_pass@redis:6379
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-60}
+      RATE_LIMIT_WINDOW_MINUTES: ${RATE_LIMIT_WINDOW_MINUTES:-1}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ─── PostgreSQL ─────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: svc_postgres
+    restart: unless-stopped
+    # DEVELOPMENT ONLY: expose port to host for tooling (psql, DB clients)
+    # Remove in production — services communicate via internal Docker network
+    ports:
+      - "5435:5432"
+    environment:
+      POSTGRES_USER: svc_user
+      POSTGRES_PASSWORD: svc_password
+      POSTGRES_DB: svc_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U svc_user -d svc_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── Redis ──────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: svc_redis
+    restart: unless-stopped
+    # DEVELOPMENT ONLY: same as postgres — remove ports in production
+    ports:
+      - "6380:6379"
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru --requirepass svc_redis_pass
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "svc_redis_pass", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+  redis_data:
